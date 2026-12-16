@@ -51,10 +51,18 @@ def _parse_insert_slot(
 
     class_id = class_info.attrib.get("classID", "") if class_info is not None else elem.attrib.get("classID", "")
     category = class_info.attrib.get("category") if class_info is not None else None
-    plugin_format = classify_plugin_format(plugin_name, class_id)
+    sub_category = (class_info.attrib.get("subCategory") if class_info is not None else None) or elem.attrib.get("subCategory")
+    preset_type = (ghost_data.attrib.get("presetType") if ghost_data is not None else None) or elem.attrib.get("presetType")
 
     preset_node = by_xid(elem, "presetPath")
     preset_path = preset_node.attrib.get("text") if preset_node is not None else elem.attrib.get("presetPath")
+    if (not preset_type or preset_type.strip().lower() == "fxpreset") and preset_path and "." in preset_path:
+        ext = preset_path.rsplit(".", 1)[-1].lower()
+        if ext in ("clappreset", "vstpreset", "aupreset", "dsppreset", "fxp", "fxb"):
+            preset_type = ext
+    plugin_format = classify_plugin_format(
+        plugin_name, class_id, preset_type=preset_type, sub_category=sub_category
+    )
     preset_entry = _resolve_preset_entry(archive, preset_path)
     preset_fmt: str | None = None
     params: dict[str, object] = {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 # ── Exception hierarchy (mirrors ptxlib) ─────────────────────────────────────
@@ -59,6 +60,7 @@ STOCK_PRESONUS_PLUGINS: frozenset[str] = frozenset({
 
 CHANNEL_TAGS: tuple[str, ...] = (
     "AudioTrackChannel",
+    "AudioChannel",
     "AudioSynthChannel",
     "AudioGroupChannel",
     "AudioEffectChannel",
@@ -456,6 +458,16 @@ class SongSessionDiff:
     channel_changes: dict[str, dict[str, tuple[Any, Any]]] = field(default_factory=dict)
     insert_changes: tuple[str, ...] = ()
     entry_diffs: tuple[SongEntryDiff, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SongMissingAudioReport:
+    """Result of synthesizing placeholder WAV files for missing session media."""
+
+    output_dir: Path
+    created_files: tuple[Path, ...] = ()
+    skipped_existing: tuple[str, ...] = ()
+    dry_run: bool = False
 
 
 @dataclass(frozen=True, slots=True)

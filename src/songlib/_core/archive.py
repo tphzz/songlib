@@ -6,7 +6,9 @@ from collections.abc import Mapping
 import hashlib
 import io
 from pathlib import Path, PurePosixPath
+import threading
 import zipfile
+import zlib
 
 from .io import MAX_SONG_FILE_BYTES, read_file_bounded
 from .models import (
@@ -58,15 +60,28 @@ def is_song_archive(source: str | Path | bytes) -> bool:
         return False
 
 
-def _read_bounded_member(zf: zipfile.ZipFile, name: str, *, max_bytes: int = MAX_MEMBER_BYTES) -> bytes:
-    try:
-        info = zf.getinfo(name)
-    except KeyError as exc:
-        raise SongNotFoundError(f"Archive entry not found: {name}") from exc
+def _read_bounded_member(
+    zf: zipfile.ZipFile,
+    member: str | zipfile.ZipInfo,
+    *,
+    max_bytes: int = MAX_MEMBER_BYTES,
+) -> bytes:
+    if isinstance(member, zipfile.ZipInfo):
+        info = member
+        name = info.filename
+    else:
+        name = member
+        try:
+            info = zf.getinfo(name)
+        except KeyError as exc:
+            raise SongNotFoundError(f"Archive entry not found: {name}") from exc
     if info.file_size > max_bytes:
         raise SongCorruptFileError(f"Archive entry exceeds {max_bytes} byte limit: {name}")
-    with zf.open(info, "r") as fh:
-        data = fh.read(max_bytes + 1)
+    try:
+        with zf.open(info, "r") as fh:
+            data = fh.read(max_bytes + 1)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
+        raise SongCorruptFileError(f"Corrupt or unreadable archive entry {name}: {exc}") from exc
     if len(data) > max_bytes:
         raise SongCorruptFileError(f"Decompressed entry exceeds {max_bytes} byte limit: {name}")
     return data
@@ -80,24 +95,30 @@ def _verify_members_bounded(
     errors: list[str],
 ) -> None:
     total_uncompressed = 0
+    seen_norm: set[str] = set()
     for info in infos:
         if info.file_size > MAX_MEMBER_BYTES:
             errors.append(f"Member exceeds safety ceiling ({info.file_size} B): {info.filename}")
             continue
-        if not info.is_dir():
+        if info.is_dir() or info.filename.endswith("\\"):
+            continue
+        try:
+            norm = normalize_zip_member_name(info.filename)
+        except SongValidationError as exc:
+            errors.append(str(exc))
+            continue
+        if norm in seen_norm:
+            errors.append(f"Duplicate archive entry: {norm}")
+            continue
+        seen_norm.add(norm)
+        if check_crc:
             try:
-                normalize_zip_member_name(info.filename)
-            except SongValidationError as exc:
-                errors.append(str(exc))
-                continue
-            if check_crc:
-                try:
-                    remaining = max(0, MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_uncompressed)
-                    data = _read_bounded_member(zf, info.filename, max_bytes=min(MAX_MEMBER_BYTES, remaining))
-                    total_uncompressed += len(data)
-                except (SongCorruptFileError, zipfile.BadZipFile, OSError) as exc:
-                    errors.append(f"CRC or size violation in {info.filename}: {exc}")
-                    break
+                remaining = max(0, MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_uncompressed)
+                data = _read_bounded_member(zf, info, max_bytes=min(MAX_MEMBER_BYTES, remaining))
+                total_uncompressed += len(data)
+            except (SongCorruptFileError, zipfile.BadZipFile, OSError) as exc:
+                errors.append(f"CRC or size violation in {info.filename}: {exc}")
+                break
 
 
 def verify_song_archive(
@@ -213,13 +234,16 @@ class SongArchive:
             raise SongCorruptFileError(f"Archive exceeds {MAX_SONG_FILE_BYTES} byte limit")
         self._raw = bytes(raw_bytes)
         self._source_path = source_path
+        self._lock = threading.Lock()
         try:
-            with zipfile.ZipFile(io.BytesIO(self._raw), "r") as zf:
-                infos = zf.infolist()
-                if len(infos) > MAX_ARCHIVE_MEMBERS:
-                    raise SongCorruptFileError(f"Archive exceeds member limit ({MAX_ARCHIVE_MEMBERS})")
-                self._names: tuple[str, ...] = tuple(info.filename for info in infos)
-                self._sizes: dict[str, int] = {info.filename: info.file_size for info in infos}
+            zf = zipfile.ZipFile(io.BytesIO(self._raw), "r")
+            infos = zf.infolist()
+            if len(infos) > MAX_ARCHIVE_MEMBERS:
+                zf.close()
+                raise SongCorruptFileError(f"Archive exceeds member limit ({MAX_ARCHIVE_MEMBERS})")
+            self._zf = zf
+            self._names: tuple[str, ...] = tuple(info.filename for info in infos)
+            self._sizes: dict[str, int] = {info.filename: info.file_size for info in infos}
         except zipfile.BadZipFile as exc:
             raise SongCorruptFileError(f"Not a valid .song ZIP archive: {exc}") from exc
         self._name_set: frozenset[str] = frozenset(self._names)
@@ -250,8 +274,10 @@ class SongArchive:
         return self._sizes[entry_name]
 
     def read_bytes(self, entry_name: str) -> bytes:
-        with zipfile.ZipFile(io.BytesIO(self._raw), "r") as zf:
-            return _read_bounded_member(zf, entry_name)
+        if entry_name not in self._name_set:
+            raise SongNotFoundError(f"Archive entry not found: {entry_name}")
+        with self._lock:
+            return _read_bounded_member(self._zf, entry_name)
 
     def read_bytes_or_none(self, entry_name: str) -> bytes | None:
         if entry_name not in self._name_set:
@@ -275,10 +301,15 @@ class SongArchive:
     def entry_hashes(self) -> dict[str, tuple[int, str]]:
         """Return ``{entry_name: (byte_size, sha256_hex)}`` for all non-directory entries."""
         out: dict[str, tuple[int, str]] = {}
-        with zipfile.ZipFile(io.BytesIO(self._raw), "r") as zf:
-            for info in zf.infolist():
-                if info.is_dir():
+        total_bytes = 0
+        with self._lock:
+            for info in self._zf.infolist():
+                if info.is_dir() or info.filename.endswith("\\"):
                     continue
-                data = _read_bounded_member(zf, info.filename)
+                remaining = max(0, MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_bytes)
+                data = _read_bounded_member(self._zf, info, max_bytes=min(MAX_MEMBER_BYTES, remaining))
+                total_bytes += len(data)
+                if total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                    raise SongCorruptFileError("Archive exceeds cumulative uncompressed byte limit")
                 out[info.filename] = (len(data), sha256_bytes(data))
         return out

@@ -158,7 +158,7 @@ def _write_pcm_frames(
         if rem:
             fh.write(block[: rem * frame_bytes])
         return
-    amp = min(1.0, 10.0 ** (gain_db / 20.0))
+    amp = 1.0 if gain_db >= 0.0 else (0.0 if gain_db <= -300.0 else 10.0 ** (gain_db / 20.0))
     step = 2.0 * math.pi * frequency_hz / float(sample_rate)
     out = bytearray(frames * frame_bytes)
     pos = 0
@@ -202,6 +202,8 @@ def write_placeholder_wav(
         raise SongValidationError("Invalid WAV parameters")
     if mode not in ("silence", "sine"):
         raise SongValidationError(f"Unsupported placeholder mode: {mode!r}")
+    if not math.isfinite(frequency_hz) or frequency_hz <= 0.0 or not math.isfinite(gain_db):
+        raise SongValidationError("frequency_hz must be finite and > 0 and gain_db must be finite")
     block_align = channels * (bit_depth // 8)
     data_size = frames * block_align
     riff_size = 4 + (8 + 16) + (8 + data_size + (data_size & 1))

@@ -101,8 +101,26 @@ def path_to_file_url(path: str) -> str:
     return "file:///" + quote(norm, safe="/:")
 
 
-def classify_plugin_format(name: str, class_id: str) -> str:
-    """Classify a Studio One insert plugin as ``Stock``, ``VST2``, ``VST3``, or ``AU``."""
+def classify_plugin_format(
+    name: str,
+    class_id: str,
+    *,
+    preset_type: str | None = None,
+    sub_category: str | None = None,
+) -> str:
+    """Classify a Studio One insert plugin as ``Stock``, ``CLAP``, ``VST2``, ``VST3``, or ``AU``."""
+    pt = (preset_type or "").strip().lower()
+    sc_low = (sub_category or "").strip().lower()
+    if pt == "clappreset" or sc_low == "clap" or sc_low.startswith("clap/"):
+        return "CLAP"
+    if pt == "vstpreset" or sc_low == "vst3" or sc_low.startswith("vst3/"):
+        return "VST3"
+    if pt in ("fxp", "fxb") or sc_low == "vst2" or sc_low.startswith("vst2/"):
+        return "VST2"
+    if pt == "aupreset" or sc_low in ("au", "audiounit") or sc_low.startswith(("audiounit/", "au/")):
+        return "AU"
+    if pt == "dsppreset" or sc_low.startswith("(native)"):
+        return "Stock"
     cid = class_id.strip().strip("{}").upper()
     if cid.startswith("565354"):  # ASCII "VST"
         return "VST2"

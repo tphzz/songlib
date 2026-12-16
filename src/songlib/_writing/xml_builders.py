@@ -255,9 +255,11 @@ def _append_channel_inserts_and_sends(
                 ET.SubElement(slot, "UID", {"x:id": "deviceClassID", "uid": ins.class_id})
             dev = ET.SubElement(slot, "Attributes", {"x:id": "deviceData", "name": ins.name})
             ET.SubElement(dev, "UID", {"x:id": "uniqueID", "uid": deterministic_uid("fxdev", f"{ch.name}:{idx}", idx)})
+            low_pp = (preset_path or "").lower()
             ptype = ins.preset_type or (
-                "vstpreset" if (preset_path or "").endswith(".vstpreset") else
-                "dsppreset" if (preset_path or "").endswith(".dsppreset") else "fxpreset"
+                "clappreset" if low_pp.endswith(".clappreset") else
+                "vstpreset" if low_pp.endswith(".vstpreset") else
+                "dsppreset" if low_pp.endswith(".dsppreset") else "fxpreset"
             )
             ghost = ET.SubElement(slot, "Attributes", {"x:id": "ghostData", "presetType": ptype})
             ci_attrs = {"x:id": "classInfo", "classID": ins.class_id, "name": ins.name, "category": ins.category}

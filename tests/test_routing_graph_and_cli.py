@@ -86,6 +86,9 @@ def test_cli_end_to_end_commands(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert "Drum Bus" in capsys.readouterr().out
 
     assert cli_main(["plugins", str(song_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    assert cli_main(["plugins", str(song_a), "--summary", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["total_instances"] == 0
 
     assert cli_main(["verify", str(song_a)]) == 0

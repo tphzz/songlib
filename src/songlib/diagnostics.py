@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import math
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from ._core.models import (
     SongEntryDiff,
     SongHealthFlag,
     SongHealthReport,
+    SongMissingAudioReport,
     SongRelinkReport,
     SongSessionDiff,
     SongSessionLike,
@@ -163,6 +165,8 @@ def _safe_placeholder_filename(raw_name: str, media_id: str, used: set[str]) -> 
     else:
         clean_id = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in media_id).strip("_") or "clip"
         candidate = f"{clean_id}.wav"
+        if not is_safe_basename(candidate):
+            candidate = f"clip_{candidate}"
     if candidate.lower() not in used:
         used.add(candidate.lower())
         return candidate
@@ -177,45 +181,98 @@ def _safe_placeholder_filename(raw_name: str, media_id: str, used: set[str]) -> 
         idx += 1
 
 
-def generate_missing_audio(
+def generate_missing_audio_report(
     session: SongSessionLike,
     output_dir: str | Path,
     *,
     mode: str = "silence",
+    frequency_hz: float = 1000.0,
+    gain_db: float = -18.0,
     default_duration_seconds: float = 1.0,
-) -> tuple[Path, ...]:
-    """Synthesize placeholder WAV files into *output_dir* for every missing media clip."""
+    dry_run: bool = False,
+    overwrite: bool = False,
+) -> SongMissingAudioReport:
+    """Synthesize placeholder WAV files into *output_dir* and return a structured summary report."""
     out_root = Path(output_dir)
     if is_unsafe_local_path(out_root):
         raise SongValidationError(f"Refusing unsafe output_dir: {out_root}")
+    if mode not in ("silence", "sine"):
+        raise SongValidationError(f"Unsupported placeholder mode: {mode!r}")
+    if not math.isfinite(frequency_hz) or frequency_hz <= 0.0:
+        raise SongValidationError(f"frequency_hz must be finite and > 0, got {frequency_hz!r}")
+    if not math.isfinite(gain_db) or not (-200.0 <= gain_db <= 24.0):
+        raise SongValidationError(f"gain_db must be finite in [-200.0, 24.0], got {gain_db!r}")
+    if not math.isfinite(default_duration_seconds) or default_duration_seconds <= 0.0:
+        raise SongValidationError("default_duration_seconds must be finite and > 0")
     report = audit_media_pool(session)
     clip_by_id = {c.media_id: c for c in session.media}
     created: list[Path] = []
+    skipped_existing: list[str] = []
     used_names: set[str] = set()
     for issue in report.issues:
         if issue.status != "missing":
             continue
         clip = clip_by_id.get(issue.media_id)
-        sr = (clip.sample_rate if clip and clip.sample_rate else session.info.sample_rate) or 48000
+        clip_sr = clip.sample_rate if (clip and clip.sample_rate and clip.sample_rate > 0) else None
+        sess_sr = session.info.sample_rate if (session.info.sample_rate and session.info.sample_rate > 0) else None
+        sr = clip_sr or sess_sr or 48000
         bd = (clip.bit_depth if clip and clip.bit_depth in (16, 24, 32) else 24)
-        ch = (clip.channels if clip and clip.channels else 2)
+        ch = (clip.channels if clip and clip.channels and clip.channels > 0 else 2)
         frames = (
             clip.frame_count
             if (clip and clip.frame_count and clip.frame_count > 0)
             else max(1, int(round(sr * default_duration_seconds)))
         )
         fname = _safe_placeholder_filename(issue.filename, issue.media_id, used_names)
+        dest = out_root / fname
+        if dest.exists() and not overwrite:
+            skipped_existing.append(str(dest))
+            continue
+        if dry_run:
+            created.append(dest)
+            continue
         created.append(
             write_placeholder_wav(
-                out_root / fname,
+                dest,
                 sample_rate=sr,
                 channels=ch,
                 bit_depth=bd,
                 frames=frames,
                 mode=mode,
+                frequency_hz=frequency_hz,
+                gain_db=gain_db,
             )
         )
-    return tuple(created)
+    return SongMissingAudioReport(
+        output_dir=out_root,
+        created_files=tuple(created),
+        skipped_existing=tuple(skipped_existing),
+        dry_run=dry_run,
+    )
+
+
+def generate_missing_audio(
+    session: SongSessionLike,
+    output_dir: str | Path,
+    *,
+    mode: str = "silence",
+    frequency_hz: float = 1000.0,
+    gain_db: float = -18.0,
+    default_duration_seconds: float = 1.0,
+    dry_run: bool = False,
+    overwrite: bool = False,
+) -> tuple[Path, ...]:
+    """Synthesize placeholder WAV files into *output_dir* for every missing media clip."""
+    return generate_missing_audio_report(
+        session,
+        output_dir,
+        mode=mode,
+        frequency_hz=frequency_hz,
+        gain_db=gain_db,
+        default_duration_seconds=default_duration_seconds,
+        dry_run=dry_run,
+        overwrite=overwrite,
+    ).created_files
 
 
 def check_song_archive(source: str | Path | bytes, *, check_crc: bool = True) -> SongArchiveCheckResult:

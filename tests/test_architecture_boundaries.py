@@ -261,4 +261,4 @@ def test_all_exports_sorted_and_resolvable() -> None:
 
     assert songlib.SongBuffer is songlib.lowlevel.SongBuffer
     assert songlib.SongSessionBuilder is songlib.patches.SongSessionBuilder
-    assert songlib.__version__ == "0.1.0"
+    assert songlib.__version__ == "0.1.1"

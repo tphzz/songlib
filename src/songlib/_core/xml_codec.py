@@ -17,7 +17,8 @@ _ROOT_TAG_NAME_RE = re.compile(r"<([A-Za-z_][\w.:-]*)(?=[\s/>])")
 _OPEN_TAG_HEAD_RE = re.compile(r"^\s*<([A-Za-z_][\w.:-]*)")
 _OPEN_TAG_ATTR_RE = re.compile(r'(\s+)([A-Za-z_][\w.:-]*)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')')
 _XML_TAG_TOKEN_RE = re.compile(
-    r'<!--.*?-->|<\?.*?\?>|<(/)?([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"]*"|\'[^\']*\'))*\s*)(/)?>',
+    r'<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>|'
+    r'<(/)?([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"]*"|\'[^\']*\'))*\s*)(/)?>',
     re.DOTALL,
 )
 
@@ -273,5 +274,6 @@ def replace_spans(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
 def pretty_xml(xml_text: str) -> str:
     """Return deterministically formatted XML text for human inspection and diffing."""
     root = parse_presonus_xml(xml_text)
+    ET.register_namespace("x", PRESONUS_X_NS)
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode")

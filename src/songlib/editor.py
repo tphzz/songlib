@@ -154,10 +154,30 @@ class SongSessionEditor:
         self._builder.set_cc_envelope(entry_name, cc_number=cc_number, points=points, title=title)
         return self
 
+    def set_automation(
+        self,
+        entry_name: str,
+        points: Sequence[SongEnvelopePoint],
+        *,
+        bipolar: bool | None = None,
+    ) -> SongSessionEditor:
+        self._builder.set_automation(entry_name, points, bipolar=bipolar)
+        return self
+
     def set_volume_automation_db(
         self, entry_name: str, breakpoints_db: Sequence[tuple[float | None, float]]
     ) -> SongSessionEditor:
         self._builder.set_volume_automation_db(entry_name, breakpoints_db)
+        return self
+
+    def patch_json_preset(self, entry_name: str, *, param_path: str, value: Any) -> SongSessionEditor:
+        self._builder.patch_json_preset(entry_name, param_path=param_path, value=value)
+        return self
+
+    def patch_xml_preset(
+        self, entry_name: str, *, attr_name: str, value: str, xid: str = "ParameterData"
+    ) -> SongSessionEditor:
+        self._builder.patch_xml_preset(entry_name, attr_name=attr_name, value=value, xid=xid)
         return self
 
     def relink_clip(self, *, media_id: str, new_path: str) -> SongSessionEditor:
@@ -350,7 +370,11 @@ class SongSessionEditor:
         buf = SongBuffer.from_bytes(self._raw_bytes, source_path=self._source_path)
         result = self._builder.apply(buf)
         if verify:
-            verify_song_round_trip(result.output_bytes)
+            verify_song_round_trip(
+                result.output_bytes,
+                baseline_bytes=self._raw_bytes,
+                changed_entries=result.changed_entries,
+            )
         return result
 
     def to_bytes(self, *, verify: bool = True) -> bytes:

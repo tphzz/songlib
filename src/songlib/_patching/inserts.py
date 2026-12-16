@@ -32,11 +32,14 @@ def _new_uid() -> str:
 
 def _render_insert_slot_xml(slot_index: int, spec: SongInsertSpec, preset_path: str | None) -> str:
     bypass_attr = ' bypass="1"' if spec.bypassed else ""
+    low_pp = (preset_path or "").lower()
     ptype = spec.preset_type or (
-        "vstpreset"
-        if (preset_path or "").endswith(".vstpreset")
+        "clappreset"
+        if low_pp.endswith(".clappreset")
+        else "vstpreset"
+        if low_pp.endswith(".vstpreset")
         else "dsppreset"
-        if (preset_path or "").endswith(".dsppreset")
+        if low_pp.endswith(".dsppreset")
         else "fxpreset"
     )
     sub_cat = f' subCategory="{xml_escape_attr(spec.sub_category)}"' if spec.sub_category else ""
