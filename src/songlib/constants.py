@@ -1,0 +1,36 @@
+"""Public constants and schema tables for ``songlib`` (L5)."""
+
+from __future__ import annotations
+
+from ._core.archive import RECOMMENDED_SONG_ENTRIES, REQUIRED_SONG_ENTRIES
+from ._core.models import (
+    AUDIO_EXTENSIONS,
+    AUTOMATION_MODES,
+    CHANNEL_TAGS,
+    CLIP_GAIN_ENV_ZERO_DB,
+    STOCK_PRESONUS_PLUGINS,
+    TEXT_ARCHIVE_SUFFIXES,
+    VALID_SONG_BIT_DEPTHS,
+    VALID_SONG_SAMPLE_RATES,
+    VOL_ENV_PER_GAIN,
+)
+from ._core.vstpreset import MIXTOOL_CLASS_ID, VSTPRESET_HEADER_SIZE, VSTPRESET_MAGIC
+from ._core.xml_codec import PRESONUS_X_NS
+
+__all__ = [
+    "AUDIO_EXTENSIONS",
+    "AUTOMATION_MODES",
+    "CHANNEL_TAGS",
+    "CLIP_GAIN_ENV_ZERO_DB",
+    "MIXTOOL_CLASS_ID",
+    "PRESONUS_X_NS",
+    "RECOMMENDED_SONG_ENTRIES",
+    "REQUIRED_SONG_ENTRIES",
+    "STOCK_PRESONUS_PLUGINS",
+    "TEXT_ARCHIVE_SUFFIXES",
+    "VALID_SONG_BIT_DEPTHS",
+    "VALID_SONG_SAMPLE_RATES",
+    "VOL_ENV_PER_GAIN",
+    "VSTPRESET_HEADER_SIZE",
+    "VSTPRESET_MAGIC",
+]
