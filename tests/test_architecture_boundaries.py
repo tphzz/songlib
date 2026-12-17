@@ -22,6 +22,7 @@ LAYER_RANK: dict[str, int] = {
     "_core.archive": 1,
     "_core.xml_codec": 1,
     "_core.ubjson": 1,
+    "_core.clappreset": 1,
     "_core.vstpreset": 1,
     "_core.units": 1,
     "_core.audio_media": 1,

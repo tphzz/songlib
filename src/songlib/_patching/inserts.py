@@ -31,6 +31,7 @@ def _new_uid() -> str:
 
 
 def _render_insert_slot_xml(slot_index: int, spec: SongInsertSpec, preset_path: str | None) -> str:
+    disabled_attr = ' disabled="1"' if spec.disabled else ""
     bypass_attr = ' bypass="1"' if spec.bypassed else ""
     low_pp = (preset_path or "").lower()
     ptype = spec.preset_type or (
@@ -55,7 +56,7 @@ def _render_insert_slot_xml(slot_index: int, spec: SongInsertSpec, preset_path: 
     )
     dirty = "1" if spec.preset_bytes else "0"
     return (
-        f'\t<Attributes name="FX{slot_index:02d}"{bypass_attr}>\r\n'
+        f'\t<Attributes name="FX{slot_index:02d}"{disabled_attr}{bypass_attr}>\r\n'
         f'\t\t<UID x:id="uniqueID" uid="{_new_uid()}"/>\r\n'
         f"{cls_line}"
         f'\t\t<Attributes x:id="deviceData" name="{xml_escape_attr(spec.name)}">\r\n'

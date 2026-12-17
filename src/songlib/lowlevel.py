@@ -18,6 +18,12 @@ from ._core.audio_media import (
     probe_wav_header,
     write_placeholder_wav,
 )
+from ._core.clappreset import (
+    CLAPPRESET_MAGIC,
+    ClapPreset,
+    build_clappreset,
+    parse_clappreset,
+)
 from ._core.io import (
     atomic_write_bytes,
     is_safe_basename,
@@ -37,6 +43,7 @@ from ._core.units import (
     gain_from_db,
     gain_from_env,
     normalize_color,
+    normalize_preset_class_id,
     pan_from_stored,
     pan_to_stored,
     path_to_file_url,
@@ -47,7 +54,9 @@ from ._core.vstpreset import (
     VstPreset,
     VstPresetChunk,
     build_mixtool_fxpreset_bytes,
+    build_studiopro_vstpreset,
     build_vstpreset,
+    build_vstpreset_info_xml,
     parse_vstpreset,
     read_preset_settings,
 )
@@ -71,6 +80,8 @@ from ._patching.document import SongBuffer
 
 __all__ = [
     "AudioFileProbe",
+    "CLAPPRESET_MAGIC",
+    "ClapPreset",
     "MIXTOOL_CLASS_ID",
     "ParsedSongSession",
     "SongArchive",
@@ -79,8 +90,11 @@ __all__ = [
     "VstPreset",
     "VstPresetChunk",
     "atomic_write_bytes",
+    "build_clappreset",
     "build_mixtool_fxpreset_bytes",
+    "build_studiopro_vstpreset",
     "build_vstpreset",
+    "build_vstpreset_info_xml",
     "by_xid",
     "classify_plugin_format",
     "db_from_gain",
@@ -102,9 +116,11 @@ __all__ = [
     "is_unsafe_local_path",
     "kids",
     "normalize_color",
+    "normalize_preset_class_id",
     "normalize_zip_member_name",
     "pan_from_stored",
     "pan_to_stored",
+    "parse_clappreset",
     "parse_presonus_xml",
     "parse_song_archive",
     "parse_song_bytes",

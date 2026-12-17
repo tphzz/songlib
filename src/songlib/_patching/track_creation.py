@@ -294,6 +294,8 @@ def _stage_one_insert_xml(
         ppath = normalize_zip_member_name(ppath)
         staged_presets.append((ppath, ins.preset_bytes))
     slot_attrs: dict[str, str] = {"name": f"FX{idx:02d}"}
+    if ins.disabled:
+        slot_attrs["disabled"] = "1"
     if ins.bypassed:
         slot_attrs["bypass"] = "1"
     slot = ET.SubElement(box, "Attributes", slot_attrs)
@@ -302,9 +304,11 @@ def _stage_one_insert_xml(
         ET.SubElement(slot, "UID", {"x:id": "deviceClassID", "uid": ins.class_id})
     dev = ET.SubElement(slot, "Attributes", {"x:id": "deviceData", "name": ins.name})
     ET.SubElement(dev, "UID", {"x:id": "uniqueID", "uid": _new_uid()})
+    low_pp = (ppath or "").lower()
     ptype = ins.preset_type or (
-        "vstpreset" if (ppath or "").endswith(".vstpreset") else
-        "dsppreset" if (ppath or "").endswith(".dsppreset") else "fxpreset"
+        "clappreset" if low_pp.endswith(".clappreset") else
+        "vstpreset" if low_pp.endswith(".vstpreset") else
+        "dsppreset" if low_pp.endswith(".dsppreset") else "fxpreset"
     )
     ghost = ET.SubElement(slot, "Attributes", {"x:id": "ghostData", "presetType": ptype})
     ci_attrs = {"x:id": "classInfo", "classID": ins.class_id, "name": ins.name, "category": ins.category}
@@ -588,7 +592,7 @@ def add_audio_track(
     out_uid, out_label = _resolve_output_target(output_name, ch_spec, folder_bus_uid, audio_dests, by_uid_label)
     track_id = _new_uid()
     ch_uid = ch_spec.uid or _new_uid()
-    used_paths = set(buf.list_entries())
+    used_paths = {n.lower() for n in buf.list_entries()}
     staged_presets: list[tuple[str, bytes]] = []
 
     ch_xml = _render_channel_xml(
@@ -652,7 +656,14 @@ def add_folder(
         out_uid, out_label = _resolve_output_target(None, bus_channel, None, audio_dests, by_uid_label)
         bus_uid = bus_channel.uid or _new_uid()
         ch_xml = _render_channel_xml(
-            bus_channel, bus_uid, out_uid, out_label, audio_dests, vca_by_name, set(buf.list_entries()), staged_presets
+            bus_channel,
+            bus_uid,
+            out_uid,
+            out_label,
+            audio_dests,
+            vca_by_name,
+            {n.lower() for n in buf.list_entries()},
+            staged_presets,
         )
         updated_mixer = _insert_channel_into_mixer_xml(mixer_xml, bus_channel.group_name or "AudioGroup", ch_xml)
         if buf.has_entry(_MIXERCONSOLE_ENTRY):

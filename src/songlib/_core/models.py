@@ -348,6 +348,7 @@ class SongInsert:
     class_id: str = ""
     plugin_format: str = ""
     category: str | None = None
+    disabled: bool = False
     bypassed: bool = False
     post_fader: bool = False
     preset_path: str | None = None

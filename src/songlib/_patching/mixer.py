@@ -200,24 +200,67 @@ def apply_channel_patches(buf: SongBuffer, patches: Sequence[SongChannelPatch]) 
     return total_modified
 
 
-def _toggle_slot_in_container(
+def _set_slot_attr_in_container(
     block_text: str,
     open_tag: str,
     *,
     container_xid: str,
     want_slot: str,
-    bypassed: bool,
+    attr_name: str,
+    attr_value: str | None,
 ) -> tuple[str, bool]:
+    if not want_slot:
+        return block_text, False
     for c_start, c_end, _ctag, c_open in iter_direct_child_blocks(block_text, open_tag, "Attributes"):
         if extract_xml_attr(c_open, "x:id") != container_xid:
             continue
         sub = block_text[c_start:c_end]
         for s_start, _s_end, _stag, s_open in iter_direct_child_blocks(sub, c_open, "Attributes"):
-            if (extract_xml_attr(s_open, "name") or "").upper() == want_slot:
-                new_slot_open = set_xml_attr(s_open, "bypass", "1" if bypassed else "0")
+            slot_attr = extract_xml_attr(s_open, "name")
+            if slot_attr and slot_attr.upper() == want_slot:
+                new_slot_open = set_xml_attr(s_open, attr_name, attr_value)
                 new_sub = sub[:s_start] + new_slot_open + sub[s_start + len(s_open) :]
                 return block_text[:c_start] + new_sub + block_text[c_end:], True
     return block_text, False
+
+
+def _set_insert_slot_flag(
+    buf: SongBuffer,
+    selector: dict[str, Any],
+    *,
+    slot_name: str,
+    attr_name: str,
+    attr_value: str | None,
+    post_fader: bool = False,
+) -> int:
+    if not isinstance(slot_name, str) or not slot_name.strip():
+        raise SongValidationError(f"Insert slot_name must be a non-empty string, got {slot_name!r}")
+    if not buf.has_entry(_AUDIOMIXER_ENTRY):
+        raise SongNotFoundError(f"Missing {_AUDIOMIXER_ENTRY} in archive")
+    xml_text = buf.read_text(_AUDIOMIXER_ENTRY)
+    targets = resolve_channel_targets(xml_text, selector)
+    container_xid = "PostFaderInserts" if post_fader else "Inserts"
+    want = slot_name.strip().upper()
+    edits: list[tuple[int, int, str]] = []
+    changed = 0
+    for start, end, _tag, open_tag in targets:
+        new_blk, ok = _set_slot_attr_in_container(
+            xml_text[start:end],
+            open_tag,
+            container_xid=container_xid,
+            want_slot=want,
+            attr_name=attr_name,
+            attr_value=attr_value,
+        )
+        if ok:
+            edits.append((start, end, new_blk))
+            changed += 1
+    if changed == 0:
+        raise SongNotFoundError(
+            f"Insert slot {slot_name!r} not found in {container_xid} on selector {selector!r}"
+        )
+    buf.write_text(_AUDIOMIXER_ENTRY, replace_spans(xml_text, edits))
+    return changed
 
 
 def set_insert_bypass(
@@ -229,31 +272,33 @@ def set_insert_bypass(
     post_fader: bool = False,
 ) -> int:
     """Toggle ``bypass="0|1"`` on insert slot *slot_name* inside pre- or post-fader inserts."""
-    if not buf.has_entry(_AUDIOMIXER_ENTRY):
-        raise SongNotFoundError(f"Missing {_AUDIOMIXER_ENTRY} in archive")
-    xml_text = buf.read_text(_AUDIOMIXER_ENTRY)
-    targets = resolve_channel_targets(xml_text, selector)
-    container_xid = "PostFaderInserts" if post_fader else "Inserts"
-    want = slot_name.upper()
-    edits: list[tuple[int, int, str]] = []
-    changed = 0
-    for start, end, _tag, open_tag in targets:
-        new_blk, ok = _toggle_slot_in_container(
-            xml_text[start:end],
-            open_tag,
-            container_xid=container_xid,
-            want_slot=want,
-            bypassed=bypassed,
-        )
-        if ok:
-            edits.append((start, end, new_blk))
-            changed += 1
-    if changed == 0:
-        raise SongNotFoundError(
-            f"Insert slot {slot_name!r} not found in {container_xid} on selector {selector!r}"
-        )
-    buf.write_text(_AUDIOMIXER_ENTRY, replace_spans(xml_text, edits))
-    return changed
+    return _set_insert_slot_flag(
+        buf,
+        selector,
+        slot_name=slot_name,
+        attr_name="bypass",
+        attr_value="1" if bypassed else "0",
+        post_fader=post_fader,
+    )
+
+
+def set_insert_disabled(
+    buf: SongBuffer,
+    selector: dict[str, Any],
+    *,
+    slot_name: str,
+    disabled: bool,
+    post_fader: bool = False,
+) -> int:
+    """Toggle ``disabled="1"`` (unloaded on open) on insert slot *slot_name*."""
+    return _set_insert_slot_flag(
+        buf,
+        selector,
+        slot_name=slot_name,
+        attr_name="disabled",
+        attr_value="1" if disabled else None,
+        post_fader=post_fader,
+    )
 
 
 def clear_hardware_input(buf: SongBuffer, selector: dict[str, Any]) -> int:

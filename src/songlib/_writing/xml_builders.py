@@ -173,6 +173,8 @@ def resolve_insert_preset_path(
 ) -> str | None:
     """Resolve a safe archive path for an insert's preset blob (separating pre/post-fader and avoiding collisions)."""
     if ins.preset_path:
+        if used_paths is not None:
+            used_paths.add(ins.preset_path.replace("\\", "/").lstrip("/").lower())
         return ins.preset_path
     if ins.preset_bytes is None:
         return None
@@ -182,11 +184,12 @@ def resolve_insert_preset_path(
     sub = "PostFader/" if ins.post_fader else ""
     candidate = f"Presets/Channels/{safe_ch}/{sub}{slot_index} - {safe_name}.{ext}"
     if used_paths is not None:
+        taken_lc = {p.lower() for p in used_paths}
         suffix = 2
-        while candidate in used_paths:
+        while candidate.lower() in taken_lc:
             candidate = f"Presets/Channels/{safe_ch}/{sub}{slot_index} - {safe_name} ({suffix}).{ext}"
             suffix += 1
-        used_paths.add(candidate)
+        used_paths.add(candidate.lower())
     return candidate
 
 
@@ -247,6 +250,8 @@ def _append_channel_inserts_and_sends(
         for idx, ins in enumerate(subset, start=1):
             preset_path = resolve_insert_preset_path(ch.name, idx, ins, used_paths=used_preset_paths)
             slot_attrs: dict[str, str] = {"name": f"FX{idx:02d}"}
+            if ins.disabled:
+                slot_attrs["disabled"] = "1"
             if ins.bypassed:
                 slot_attrs["bypass"] = "1"
             slot = ET.SubElement(box, "Attributes", slot_attrs)

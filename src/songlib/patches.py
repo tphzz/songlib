@@ -19,7 +19,7 @@ from ._patching.metadata import (
     set_session_audio_format,
     set_transport_state,
 )
-from ._patching.mixer import apply_channel_patches, clear_hardware_input, set_insert_bypass
+from ._patching.mixer import apply_channel_patches, clear_hardware_input, set_insert_bypass, set_insert_disabled
 from ._patching.musicx import (
     add_midi_notes,
     quantize_midi_notes,
@@ -30,7 +30,10 @@ from ._patching.musicx import (
 from ._patching.presets import (
     patch_json_preset_param,
     patch_xml_preset_attr,
+    replace_clappreset_state,
     replace_vstpreset_chunk,
+    set_insert_preset,
+    set_vstpreset_state,
 )
 from ._patching.track_creation import add_audio_track, add_folder, rename_track
 from ._patching.tracks import prune_empty_folders, prune_unused_vcas, set_folder_expanded
@@ -83,6 +86,7 @@ __all__ = [
     "relink_media_clip",
     "relink_media_prefix",
     "rename_track",
+    "replace_clappreset_state",
     "replace_vstpreset_chunk",
     "reset_arrange_view_top",
     "scale_midi_velocity",
@@ -90,12 +94,15 @@ __all__ = [
     "set_document_path",
     "set_folder_expanded",
     "set_insert_bypass",
+    "set_insert_disabled",
+    "set_insert_preset",
     "set_metainfo_attr",
     "set_musicx_cc_envelope",
     "set_notes_text",
     "set_session_audio_format",
     "set_transport_state",
     "set_volume_automation_db",
+    "set_vstpreset_state",
     "transpose_midi_notes",
     "write_offline_song",
 ]

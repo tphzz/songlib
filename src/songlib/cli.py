@@ -272,6 +272,7 @@ def _collect_plugin_records(
                 "format": ins.plugin_format,
                 "category": ins.category,
                 "class_id": ins.class_id,
+                "disabled": ins.disabled,
                 "bypassed": ins.bypassed,
                 "sidechain_active": ins.sidechain_active,
                 "preset_path": ins.preset_path,
@@ -286,10 +287,12 @@ def _collect_plugin_records(
 def _summarize_plugin_records(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_name = Counter(str(r["plugin"]) for r in records)
     by_fmt = Counter(str(r["format"] or "Unknown") for r in records)
+    disabled = sum(1 for r in records if r["disabled"])
     bypassed = sum(1 for r in records if r["bypassed"])
     return {
         "total_instances": len(records),
         "unique_plugins": len(by_name),
+        "disabled_instances": disabled,
         "bypassed_instances": bypassed,
         "by_format": dict(sorted(by_fmt.items())),
         "by_name": dict(sorted(by_name.items(), key=lambda kv: (-kv[1], kv[0].lower()))),
@@ -311,7 +314,10 @@ def _cmd_plugins(args: argparse.Namespace) -> int:
         if args.json:
             _print_json(summary)
             return 0
-        print(f"Total plugin instances: {summary['total_instances']} ({summary['unique_plugins']} unique, {summary['bypassed_instances']} bypassed)")
+        print(
+            f"Total plugin instances: {summary['total_instances']} ({summary['unique_plugins']} unique, "
+            f"{summary['disabled_instances']} disabled, {summary['bypassed_instances']} bypassed)"
+        )
         for fmt, cnt in summary["by_format"].items():
             print(f"  {fmt:<8} {cnt}")
         for name, cnt in summary["by_name"].items():

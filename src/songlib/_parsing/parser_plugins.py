@@ -31,6 +31,7 @@ def _parse_insert_slot(
     archive: SongArchive,
 ) -> SongInsert | None:
     slot_name = elem.attrib.get("name", f"FX{slot_index + 1:02d}")
+    disabled = elem.attrib.get("disabled") == "1"
     bypassed = elem.attrib.get("bypass") == "1"
 
     device_data = by_xid(elem, "deviceData")
@@ -86,6 +87,7 @@ def _parse_insert_slot(
         class_id=class_id,
         plugin_format=plugin_format,
         category=category,
+        disabled=disabled,
         bypassed=bypassed,
         post_fader=post_fader,
         preset_path=preset_entry or preset_path,

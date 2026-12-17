@@ -8,8 +8,9 @@ import math
 import struct
 from typing import Any
 
+from .clappreset import CLAPPRESET_MAGIC, parse_clappreset
 from .models import SongCorruptFileError, SongValidationError
-from .units import format_s1_float32, gain_from_db
+from .units import format_s1_float32, gain_from_db, normalize_preset_class_id
 from .xml_codec import parse_presonus_xml, walk
 
 VSTPRESET_MAGIC = b"VST3"
@@ -107,6 +108,8 @@ def build_vstpreset(
     version: int = 1,
 ) -> bytes:
     """Serialize a Steinberg ``.vstpreset`` container from ``(chunk_id, payload)`` pairs."""
+    if isinstance(version, bool) or not isinstance(version, int) or not (-0x80000000 <= version <= 0x7FFFFFFF):
+        raise SongValidationError(f"VST preset version must be a signed int32 integer, got {version!r}")
     try:
         cid_bytes = class_id.encode("ascii")
     except UnicodeEncodeError as exc:
@@ -137,6 +140,37 @@ def build_vstpreset(
     return header + bytes(body) + bytes(directory)
 
 
+def build_vstpreset_info_xml(class_id: str) -> bytes:
+    """Build a Studio Pro ``.vstpreset`` ``Info`` XML metadata chunk for *class_id*."""
+    uid32 = normalize_preset_class_id(class_id)
+    xml = (
+        '\ufeff<?xml version="1.0" encoding="UTF-8"?>\r\n'
+        "<MetaInfo>\r\n"
+        f'\t<Attribute id="VST3UniqueID" value="{uid32}" type="string"/>\r\n'
+        "</MetaInfo>\r\n"
+    )
+    return xml.encode("utf-8")
+
+
+def build_studiopro_vstpreset(
+    class_id: str,
+    audio_component: bytes,
+    edit_controller: bytes = b"",
+    *,
+    version: int = 1,
+    include_info: bool = True,
+) -> bytes:
+    """Build a Studio Pro VST3 ``.vstpreset`` containing ``Comp``, ``Cont``, and optional ``Info`` chunks."""
+    uid32 = normalize_preset_class_id(class_id)
+    chunks: list[tuple[str, bytes]] = [
+        ("Comp", bytes(audio_component)),
+        ("Cont", bytes(edit_controller)),
+    ]
+    if include_info:
+        chunks.append(("Info", build_vstpreset_info_xml(uid32)))
+    return build_vstpreset(uid32, chunks, version=version)
+
+
 def _flatten_json_parameters(node: Any, prefix: str, out: dict[str, Any]) -> None:
     if isinstance(node, dict):
         if "value" in node and len(node) <= 4:
@@ -158,6 +192,14 @@ def read_preset_settings(raw: bytes) -> tuple[str, dict[str, Any]]:
             "class_id": preset.class_id,
             "version": preset.version,
             "chunks": {ch.chunk_id: ch.size for ch in preset.chunks},
+        }
+    if raw[:4] == CLAPPRESET_MAGIC:
+        clap = parse_clappreset(raw)
+        return "clappreset", {
+            "clap_id": clap.clap_id,
+            "class_id": clap.class_id,
+            "version": clap.version,
+            "state_size": len(clap.state_bytes),
         }
     text = raw.decode("utf-8-sig", errors="replace").strip()
     if text.startswith("{"):

@@ -177,6 +177,32 @@ def format_seconds_mmss(seconds: float) -> str:
 
 
 _UNSAFE_SEGMENT_CHARS = re.compile(r'[/\\:\x00*?"<>|]+')
+_HEX32_RE = re.compile(r"^[0-9A-Fa-f]{32}\Z")
+_GUID_RE = re.compile(
+    r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\Z"
+)
+
+
+def normalize_preset_class_id(class_id: str) -> str:
+    """Normalize a braced/hyphenated GUID or 32-hex plugin UID into 32 uppercase hex characters."""
+    if not isinstance(class_id, str):
+        raise SongValidationError(f"Preset class_id must be a string, got {type(class_id).__name__}")
+    stripped = class_id.strip()
+    if stripped.startswith("{") or stripped.endswith("}"):
+        if not (stripped.startswith("{") and stripped.endswith("}")):
+            raise SongValidationError(
+                f"Preset class_id has unbalanced braces: {class_id!r}"
+            )
+        inner = stripped[1:-1]
+    else:
+        inner = stripped
+    if _HEX32_RE.match(inner):
+        return inner.upper()
+    if _GUID_RE.match(inner):
+        return inner.replace("-", "").upper()
+    raise SongValidationError(
+        f"Preset class_id must be a 32-hex UID or standard GUID, got {class_id!r}"
+    )
 
 
 def sanitize_preset_segment(text: str, fallback: str = "item") -> str:

@@ -89,6 +89,7 @@ class SongInsertSpec:
 
     name: str
     class_id: str = ""
+    disabled: bool = False
     bypassed: bool = False
     post_fader: bool = False
     preset_type: str = ""

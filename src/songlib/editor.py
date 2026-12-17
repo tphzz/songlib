@@ -64,6 +64,29 @@ class ChannelEditor:
         )
         return self
 
+    def set_insert_disabled(self, slot_name: str, disabled: bool, *, post_fader: bool = False) -> ChannelEditor:
+        self._editor._builder.set_insert_disabled(
+            self._selector, slot_name=slot_name, disabled=disabled, post_fader=post_fader
+        )
+        return self
+
+    def set_insert_preset(
+        self,
+        slot_name: str,
+        preset_bytes: bytes,
+        *,
+        post_fader: bool = False,
+        preset_path: str | None = None,
+    ) -> ChannelEditor:
+        self._editor._builder.set_insert_preset(
+            self._selector,
+            slot_name=slot_name,
+            preset_bytes=preset_bytes,
+            post_fader=post_fader,
+            preset_path=preset_path,
+        )
+        return self
+
     def clear_hardware_input(self) -> ChannelEditor:
         """Strip ``<RecordUnit>`` so FSP8 opens this channel with hardware Input = ``None``."""
         self._editor._builder.clear_hardware_input(self._selector)
@@ -168,6 +191,28 @@ class SongSessionEditor:
         self, entry_name: str, breakpoints_db: Sequence[tuple[float | None, float]]
     ) -> SongSessionEditor:
         self._builder.set_volume_automation_db(entry_name, breakpoints_db)
+        return self
+
+    def replace_vstpreset_chunk(self, entry_name: str, *, chunk_id: str, new_data: bytes) -> SongSessionEditor:
+        self._builder.replace_vstpreset_chunk(entry_name, chunk_id=chunk_id, new_data=new_data)
+        return self
+
+    def set_vstpreset_state(
+        self,
+        entry_name: str,
+        *,
+        audio_component: bytes,
+        edit_controller: bytes | None = None,
+    ) -> SongSessionEditor:
+        self._builder.set_vstpreset_state(
+            entry_name,
+            audio_component=audio_component,
+            edit_controller=edit_controller,
+        )
+        return self
+
+    def replace_clappreset_state(self, entry_name: str, *, state_bytes: bytes) -> SongSessionEditor:
+        self._builder.replace_clappreset_state(entry_name, state_bytes=state_bytes)
         return self
 
     def patch_json_preset(self, entry_name: str, *, param_path: str, value: Any) -> SongSessionEditor:

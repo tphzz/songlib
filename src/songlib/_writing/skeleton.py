@@ -27,6 +27,8 @@ def _collect_channel_presets(
     preset_entries: dict[str, bytes],
     used_paths: set[str],
 ) -> None:
+    if ch_spec.kind in ("AudioVCAChannel", "VCAChannel"):
+        return
     for subset in (
         [i for i in ch_spec.inserts if not i.post_fader],
         [i for i in ch_spec.inserts if i.post_fader],

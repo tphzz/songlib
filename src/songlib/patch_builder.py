@@ -28,7 +28,7 @@ from ._patching.metadata import (
     set_session_audio_format,
     set_transport_state,
 )
-from ._patching.mixer import apply_channel_patches, clear_hardware_input, set_insert_bypass
+from ._patching.mixer import apply_channel_patches, clear_hardware_input, set_insert_bypass, set_insert_disabled
 from ._patching.musicx import (
     add_midi_notes,
     quantize_midi_notes,
@@ -39,7 +39,10 @@ from ._patching.musicx import (
 from ._patching.presets import (
     patch_json_preset_param,
     patch_xml_preset_attr,
+    replace_clappreset_state,
     replace_vstpreset_chunk,
+    set_insert_preset,
+    set_vstpreset_state,
 )
 from ._patching.track_creation import add_audio_track, add_folder, rename_track
 from ._patching.tracks import prune_empty_folders, prune_unused_vcas, set_folder_expanded
@@ -105,6 +108,22 @@ class SongPatchBuilder:
             _Op(
                 "insert_bypass",
                 {"selector": dict(selector), "slot_name": slot_name, "bypassed": bypassed, "post_fader": post_fader},
+            )
+        )
+        return self
+
+    def set_insert_disabled(
+        self,
+        selector: dict[str, Any],
+        *,
+        slot_name: str,
+        disabled: bool,
+        post_fader: bool = False,
+    ) -> SongPatchBuilder:
+        self._ops.append(
+            _Op(
+                "insert_disabled",
+                {"selector": dict(selector), "slot_name": slot_name, "disabled": disabled, "post_fader": post_fader},
             )
         )
         return self
@@ -203,6 +222,54 @@ class SongPatchBuilder:
     def replace_vstpreset_chunk(self, entry_name: str, *, chunk_id: str, new_data: bytes) -> SongPatchBuilder:
         self._ops.append(
             _Op("vstpreset_chunk", {"entry_name": entry_name, "chunk_id": chunk_id, "new_data": bytes(new_data)})
+        )
+        return self
+
+    def set_vstpreset_state(
+        self,
+        entry_name: str,
+        *,
+        audio_component: bytes,
+        edit_controller: bytes | None = None,
+    ) -> SongPatchBuilder:
+        self._ops.append(
+            _Op(
+                "vstpreset_state",
+                {
+                    "entry_name": entry_name,
+                    "audio_component": bytes(audio_component),
+                    "edit_controller": None if edit_controller is None else bytes(edit_controller),
+                },
+            )
+        )
+        return self
+
+    def replace_clappreset_state(self, entry_name: str, *, state_bytes: bytes) -> SongPatchBuilder:
+        self._ops.append(
+            _Op("clappreset_state", {"entry_name": entry_name, "state_bytes": bytes(state_bytes)})
+        )
+        return self
+
+    def set_insert_preset(
+        self,
+        selector: dict[str, Any],
+        *,
+        slot_name: str,
+        preset_bytes: bytes,
+        post_fader: bool = False,
+        preset_path: str | None = None,
+    ) -> SongPatchBuilder:
+        self._ops.append(
+            _Op(
+                "insert_preset",
+                {
+                    "selector": dict(selector),
+                    "slot_name": slot_name,
+                    "preset_bytes": bytes(preset_bytes),
+                    "post_fader": post_fader,
+                    "preset_path": preset_path,
+                },
+            )
         )
         return self
 
@@ -378,6 +445,10 @@ class SongPatchBuilder:
             counts["inserts_toggled"] = counts.get("inserts_toggled", 0) + set_insert_bypass(
                 buf, p["selector"], slot_name=p["slot_name"], bypassed=p["bypassed"], post_fader=p["post_fader"]
             )
+        elif op.kind == "insert_disabled":
+            counts["inserts_disabled_toggled"] = counts.get("inserts_disabled_toggled", 0) + set_insert_disabled(
+                buf, p["selector"], slot_name=p["slot_name"], disabled=p["disabled"], post_fader=p["post_fader"]
+            )
         elif op.kind == "inject_insert_slot1":
             counts["inserts_injected"] = counts.get("inserts_injected", 0) + inject_insert_slot1(
                 buf, p["selector"], p["insert"], post_fader=p["post_fader"]
@@ -429,7 +500,40 @@ class SongPatchBuilder:
             SongPatchBuilder._apply_media_or_midi_op(buf, op, counts)
 
     @staticmethod
+    def _apply_preset_op(buf: SongBuffer, op: _Op, counts: dict[str, int]) -> bool:
+        p = op.payload
+        if op.kind == "vstpreset_chunk":
+            replace_vstpreset_chunk(buf, p["entry_name"], chunk_id=p["chunk_id"], new_data=p["new_data"])
+        elif op.kind == "vstpreset_state":
+            set_vstpreset_state(
+                buf,
+                p["entry_name"],
+                audio_component=p["audio_component"],
+                edit_controller=p["edit_controller"],
+            )
+        elif op.kind == "clappreset_state":
+            replace_clappreset_state(buf, p["entry_name"], state_bytes=p["state_bytes"])
+        elif op.kind == "insert_preset":
+            counts["presets_updated"] = counts.get("presets_updated", 0) + set_insert_preset(
+                buf,
+                p["selector"],
+                slot_name=p["slot_name"],
+                preset_bytes=p["preset_bytes"],
+                post_fader=p["post_fader"],
+                preset_path=p["preset_path"],
+            )
+        elif op.kind == "json_preset":
+            patch_json_preset_param(buf, p["entry_name"], param_path=p["param_path"], value=p["value"])
+        elif op.kind == "xml_preset":
+            patch_xml_preset_attr(buf, p["entry_name"], attr_name=p["attr_name"], value=p["value"], xid=p["xid"])
+        else:
+            return False
+        return True
+
+    @staticmethod
     def _apply_media_or_midi_op(buf: SongBuffer, op: _Op, counts: dict[str, int]) -> None:
+        if SongPatchBuilder._apply_preset_op(buf, op, counts):
+            return
         p = op.payload
         if op.kind == "add_notes":
             counts["notes_added"] = counts.get("notes_added", 0) + add_midi_notes(buf, p["entry_name"], p["notes"])
@@ -451,12 +555,6 @@ class SongPatchBuilder:
             set_automation_points(buf, p["entry_name"], p["points"], bipolar=p["bipolar"])
         elif op.kind == "volume_automation_db":
             set_volume_automation_db(buf, p["entry_name"], p["breakpoints_db"])
-        elif op.kind == "vstpreset_chunk":
-            replace_vstpreset_chunk(buf, p["entry_name"], chunk_id=p["chunk_id"], new_data=p["new_data"])
-        elif op.kind == "json_preset":
-            patch_json_preset_param(buf, p["entry_name"], param_path=p["param_path"], value=p["value"])
-        elif op.kind == "xml_preset":
-            patch_xml_preset_attr(buf, p["entry_name"], attr_name=p["attr_name"], value=p["value"], xid=p["xid"])
         elif op.kind == "relink_clip":
             relink_media_clip(buf, media_id=p["media_id"], new_path=p["new_path"])
         elif op.kind == "relink_prefix":
