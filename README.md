@@ -22,10 +22,10 @@ Install `songlib` once into an isolated environment so the `songlib` command is 
 
 ```bash
 # Using uv (recommended)
-uv tool install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.1.1.zip"
+uv tool install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.0.zip"
 
 # Using pipx
-pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.1.1.zip"
+pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.0.zip"
 ```
 
 *(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
@@ -33,20 +33,20 @@ pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.1.
 Or run without installing via `uvx`:
 
 ```bash
-uvx --from "https://github.com/tphzz/songlib/archive/refs/tags/v0.1.1.zip" songlib --help
+uvx --from "https://github.com/tphzz/songlib/archive/refs/tags/v0.2.0.zip" songlib --help
 ```
 
 ### Python Library
 
 ```bash
-pip install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.1.1.zip"
+pip install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.0.zip"
 ```
 
 Or pin it in `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.1.1.zip",
+    "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.0.zip",
 ]
 ```
 
@@ -92,7 +92,7 @@ songlib graph MyMix.song --format json --focus "Drum Bus" -o drums_focus.json
 
 # Inspect decoded insert plugin states & identical-state clusters
 songlib plugins MyMix.song
-songlib plugins MyMix.song --plugin "Pro-Q 4" --diffs-only
+songlib plugins MyMix.song --plugin "Channel EQ" --diffs-only
 songlib plugins MyMix.song --summary
 
 # Semantic + ZIP entry diff

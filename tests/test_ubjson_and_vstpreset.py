@@ -133,7 +133,7 @@ def test_units_gain_pan_urls_and_xml_tolerance() -> None:
 
     assert classify_plugin_format("Mixtool", "") == "Stock"
     assert classify_plugin_format("SomeVST2", "{56535441-0000-0000-0000-000000000000}") == "VST2"
-    assert classify_plugin_format("FabFilter Pro-Q 4", "{AABBCCDD-0000-0000-0000-000000000000}") == "VST3"
+    assert classify_plugin_format("Example EQ", "{AABBCCDD-0000-0000-0000-000000000000}") == "VST3"
     # PreSonus 8-digit colors use AABBGGRR byte order (e.g. FF2A72FF -> #ff722a)
     assert normalize_color("FF2A2AFF") == "#ff2a2a"
     assert normalize_color("FF2A72FF") == "#ff722a"

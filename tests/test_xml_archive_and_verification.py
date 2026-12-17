@@ -128,12 +128,12 @@ def test_baseline_aware_round_trip_tolerates_preexisting_warnings_and_rejects_ne
 
 
 def test_plugin_format_classification_handles_clap_legacy_vst3_vst2_au_and_stock() -> None:
-    assert classify_plugin_format("FabFilter Pro-Q 4", "{8A1B2C3D-1111-5555-8888-1234567890AB}", preset_type="clappreset") == "CLAP"
-    assert classify_plugin_format("FabFilter Pro-C 3", "{AABBCCDD-0000-0000-0000-000000000000}", sub_category="CLAP/Dynamics") == "CLAP"
+    assert classify_plugin_format("Example EQ", "{8A1B2C3D-1111-5555-8888-1234567890AB}", preset_type="clappreset") == "CLAP"
+    assert classify_plugin_format("Example Comp", "{AABBCCDD-0000-0000-0000-000000000000}", sub_category="CLAP/Dynamics") == "CLAP"
     # VST3 plugin carrying a legacy 565354 ("VST") compatibility FUID must classify as VST3 via metadata
     assert (
         classify_plugin_format(
-            "Waves SSLChannel",
+            "Example Channel Strip",
             "{56535453-534C-4348-0000-000000000000}",
             preset_type="vstpreset",
             sub_category="VST3/Channel Strip",
@@ -152,15 +152,15 @@ def test_plugin_format_classification_handles_clap_legacy_vst3_vst2_au_and_stock
             "Lead",
             inserts=(
                 SongInsertSpec(
-                    name="FabFilter Pro-Q 4",
+                    name="Example EQ",
                     class_id="{8A1B2C3D-1111-5555-8888-1234567890AB}",
                     preset_type="clappreset",
                     sub_category="CLAP/Equalizer",
-                    preset_path="Presets/Inserts/Lead/ProQ4.clappreset",
+                    preset_path="Presets/Inserts/Lead/ExampleEQ.clappreset",
                     preset_bytes=b"CLAP_STATE",
                 ),
                 SongInsertSpec(
-                    name="SSL E-Channel",
+                    name="Example Strip",
                     class_id="{56535453-534C-4348-0000-000000000000}",
                     preset_type="vstpreset",
                     sub_category="VST3/Channel Strip",
@@ -178,8 +178,8 @@ def test_plugin_format_classification_handles_clap_legacy_vst3_vst2_au_and_stock
     sess = SongSession.from_bytes(raw)
     inserts = sess.find_channel("Lead").inserts
     assert [(ins.name, ins.plugin_format) for ins in inserts] == [
-        ("FabFilter Pro-Q 4", "CLAP"),
-        ("SSL E-Channel", "VST3"),
+        ("Example EQ", "CLAP"),
+        ("Example Strip", "VST3"),
         ("Pro EQ", "Stock"),
     ]
     assert sess.summarize_plugins()["by_format"] == {"CLAP": 1, "Stock": 1, "VST3": 1}
@@ -188,10 +188,10 @@ def test_plugin_format_classification_handles_clap_legacy_vst3_vst2_au_and_stock
     with sess.edit() as ed:
         ed.channel("Lead").inject_insert_slot1(
             SongInsertSpec(
-                name="Pro-C 3",
+                name="Example Comp",
                 class_id="{9A1B2C3D-1111-5555-8888-1234567890AB}",
-                preset_path="Presets/Inserts/Lead/ProC3.clappreset",
-                preset_bytes=b"CLAP_PROC3",
+                preset_path="Presets/Inserts/Lead/ExampleComp.clappreset",
+                preset_bytes=b"CLAP_COMP",
             )
         )
         injected = SongSession.from_bytes(ed.to_bytes())
