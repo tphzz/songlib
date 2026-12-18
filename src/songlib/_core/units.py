@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import re
 import struct
-from urllib.parse import quote, unquote
 
 from .models import (
     STOCK_PRESONUS_PLUGINS,
@@ -80,25 +79,34 @@ def env_from_db(db: float) -> float:
 
 
 def file_url_to_path(url: str | None) -> str | None:
-    """Decode a Studio One ``file:///...`` URL to a native local path string."""
+    """Decode a Studio One ``file:///...`` URL to a native local path string.
+
+    Fender Studio Pro / Studio One stores literal unencoded UTF-8 paths after
+    ``file:///`` (never percent-decoding ``%20`` sequences on open).
+    """
     if not url:
         return None
     if not url.startswith("file://"):
         return url
-    raw = unquote(url[len("file://") :])
-    if raw.startswith("/") and len(raw) >= 3 and raw[1].isalpha() and raw[2] == ":":
+    raw = url[len("file://") :]
+    if raw.startswith("/") and len(raw) >= 3 and raw[1].isascii() and raw[1].isalpha() and raw[2] == ":":
         return raw[1:]
     return raw
 
 
 def path_to_file_url(path: str) -> str:
-    """Encode a POSIX or Windows path into a Studio One ``file:///...`` URL."""
+    """Encode a POSIX or Windows path into a Studio One ``file:///...`` URL.
+
+    Fender Studio Pro / Studio One writes literal unencoded UTF-8 paths after
+    ``file:///`` (without RFC 3986 percent-encoding of spaces or Unicode
+    characters; XML serialization escapes ``&``, ``<``, ``>``, and quotes).
+    """
     norm = path.replace("\\", "/")
-    if len(norm) >= 2 and norm[0].isalpha() and norm[1] == ":":
-        return "file:///" + quote(norm, safe="/:")
+    if len(norm) >= 2 and norm[0].isascii() and norm[0].isalpha() and norm[1] == ":":
+        return "file:///" + norm
     if norm.startswith("/"):
-        return "file://" + quote(norm, safe="/:")
-    return "file:///" + quote(norm, safe="/:")
+        return "file://" + norm
+    return "file:///" + norm
 
 
 def classify_plugin_format(

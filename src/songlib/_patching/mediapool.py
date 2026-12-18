@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-import html
 import math
 import re
 import uuid
@@ -23,11 +22,7 @@ from .._writing.specs import SongClipSpec
 from .document import SongBuffer
 
 _MEDIAPOOL_ENTRY = "Song/mediapool.xml"
-_URL_TAG_RE = re.compile(r'<[^>]+\burl=(?:"([^"]*)"|\'([^\']*)\')[^>]*/?>')
-
-
-def _matched_url(m: re.Match[str]) -> str:
-    return m.group(1) if m.group(1) is not None else m.group(2)
+_URL_TAG_RE = re.compile(r'<[^>]+\burl=(?:"[^"]*"|\'[^\']*\')[^>]*/?>')
 
 
 def _normalize_clip_path(path_or_url: str) -> str:
@@ -50,14 +45,18 @@ def _replace_clip_path_url(block: str, new_url: str) -> tuple[str, bool]:
     target: re.Match[str] | None = None
     for m in matches:
         tag = m.group(0)
+        if extract_xml_attr(tag, "url") is None:
+            continue
         if extract_xml_attr(tag, "x:id") == "path":
             target = m
             break
     if target is None:
         for m in matches:
             tag = m.group(0)
+            raw_url = extract_xml_attr(tag, "url")
+            if raw_url is None:
+                continue
             xid = extract_xml_attr(tag, "x:id")
-            raw_url = html.unescape(_matched_url(m))
             if xid != "dataPath" and not raw_url.startswith("media:///"):
                 target = m
                 break
@@ -96,15 +95,16 @@ def relink_media_prefix(buf: SongBuffer, *, old_prefix: str, new_prefix: str) ->
 
     def _repl(m: re.Match[str]) -> str:
         nonlocal count
-        raw_url = html.unescape(_matched_url(m))
+        tag = m.group(0)
+        raw_url = extract_xml_attr(tag, "url") or ""
         if not raw_url.startswith("file://"):
-            return m.group(0)
+            return tag
         decoded = (file_url_to_path(raw_url) or "").replace("\\", "/")
         if decoded.lower().startswith(old_norm.lower() + "/") or decoded.lower() == old_norm.lower():
             tail = decoded[len(old_norm) :]
             count += 1
-            return set_xml_attr(m.group(0), "url", path_to_file_url(new_norm + tail))
-        return m.group(0)
+            return set_xml_attr(tag, "url", path_to_file_url(new_norm + tail))
+        return tag
 
     updated = _URL_TAG_RE.sub(_repl, xml_text)
     if count:
@@ -160,9 +160,11 @@ def _scan_existing_clips(
             continue
         blk = xml_text[start:end]
         for m in _URL_TAG_RE.finditer(blk):
-            if extract_xml_attr(m.group(0), "x:id") != "path":
+            tag = m.group(0)
+            if extract_xml_attr(tag, "x:id") != "path":
                 continue
-            if _normalize_clip_path(html.unescape(_matched_url(m))) == norm_path and mid:
+            raw_url = extract_xml_attr(tag, "url")
+            if raw_url is not None and _normalize_clip_path(raw_url) == norm_path and mid:
                 match = (start, end, open_tag, mid)
                 break
     return match, all_ids
