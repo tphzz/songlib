@@ -362,8 +362,32 @@ class SongSessionEditor:
         self._builder.rename_track(old_name, new_name, rename_channel=rename_channel)
         return self
 
-    def prune_empty_folders(self, *, prune_unused_folder_buses: bool = True) -> SongSessionEditor:
-        self._builder.prune_empty_folders(prune_unused_folder_buses=prune_unused_folder_buses)
+    def prune_empty_folders(
+        self,
+        *,
+        prune_unused_folder_buses: bool = True,
+        prune_orphan_downstream_buses: bool = True,
+    ) -> SongSessionEditor:
+        self._builder.prune_empty_folders(
+            prune_unused_folder_buses=prune_unused_folder_buses,
+            prune_orphan_downstream_buses=prune_orphan_downstream_buses,
+        )
+        return self
+
+    def prune_orphan_buses(self) -> SongSessionEditor:
+        self._builder.prune_orphan_buses()
+        return self
+
+    def prune_orphans(
+        self,
+        *,
+        prune_unused_buses: bool = True,
+        prune_unused_vcas: bool = True,
+    ) -> SongSessionEditor:
+        self._builder.prune_orphans(
+            prune_unused_buses=prune_unused_buses,
+            prune_unused_vcas=prune_unused_vcas,
+        )
         return self
 
     def prune_unused_vcas(self) -> SongSessionEditor:

@@ -7,7 +7,7 @@ Pure-Python, zero-dependency library and CLI for reading, analyzing, patching, g
 - **Zero third-party dependencies** (`requires-python >= 3.11`, pure stdlib): installs cleanly anywhere and runs in-memory on servers or client-side in **Pyodide (WebAssembly)**.
 - **Complete `.song` inspection (`SongSession`):** Metadata (`metainfo.xml`), timeline (tempo, time signature, key signature, transport, markers, arranger sections, chord track), tracks & take layers (`Song/song.xml`), media pool (`Song/mediapool.xml`), mixer console (`Devices/audiomixer.xml` — channels, gain, pan + `Panner/@panX1`, mute, solo, automation modes, routing destinations, sends, pre/post-fader inserts across Stock, CLAP, VST3, VST2, and AU), MIDI performances (`Performances/*.musicx`), automation envelopes (`Envelopes/*.envelopex`), plugin presets (`Presets/*`), and song/channel notes (`notes.txt`, `notepad.xml`).
 - **UBJSON (`x-format`), `.vstpreset` & `.clappreset` codecs:** Full byte-preserving UBJSON parser/serializer for `.musicx` and `.envelopex` files, binary Steinberg VST3 `.vstpreset` (`Comp`/`Cont`/`Info`) and Studio Pro CLAP `.clappreset` (`ClPr`) container parsers/builders, surgical insert preset transplanting (`set_insert_preset`, `set_vstpreset_state`, `replace_clappreset_state`), and PreSonus native JSON/XML preset readers.
-- **Surgical validated patching & template mutation:** `SongSessionEditor` (`with song.edit() as ed:`), `SongPatchBuilder`, `SongBuffer` (preserving untouched ZIP entries byte-for-byte with atomic writes and baseline-aware round-trip verification), template track/folder/bus creation (`add_audio_track`, `add_folder`, `add_bus_folder`, `rename_track`, `register_audio_media`), empty folder/bus & unused VCA pruning, Slot-1 insert & `Mixtool` gain/phase trim injection, native `InputFX` trim/phase, mixer gain/pan/mute/solo/color/`No Input` edits, Arrange view & scroll reset (`reset_arrange_view_top`), MIDI/automation/preset patching, and media relinking.
+- **Surgical validated patching & template mutation:** `SongSessionEditor` (`with song.edit() as ed:`), `SongPatchBuilder`, `SongBuffer` (preserving untouched ZIP entries byte-for-byte with atomic writes and baseline-aware round-trip verification), template track/folder/bus creation (`add_audio_track`, `add_folder`, `add_bus_folder`, `rename_track`, `register_audio_media`), empty folder, cascading orphaned downstream group-bus, and unused VCA pruning (`prune_empty_folders`, `prune_orphan_buses`, `prune_orphans`, `prune_unused_vcas`), Slot-1 insert & `Mixtool` gain/phase trim injection, native `InputFX` trim/phase, mixer gain/pan/mute/solo/color/`No Input` edits, Arrange view & scroll reset (`reset_arrange_view_top`), MIDI/automation/preset patching, and media relinking.
 - **Routing graph exports & diagnostics:** Deterministic interactive offline **HTML**, **Mermaid**, **GraphML**, and **JSON** routing graphs (including main outputs, sends, plugin sidechains, cascading VCAs, and folders), semantic & entry-level `diff_songs`, `relink_check`, `health_report`, `generate_missing_audio_report`, and archive integrity verification.
 - **Zero-donor synthesis (`SongSessionBuilder` / `SongSessionSpec`):** Declarative `.song` synthesizer targeting Fender Studio Pro 8 (`FormatVersion="9"`), producing clean sessions with folders, bus folders, unstretched mono/stereo WAV clips (`volumeCurve` clip gain & curved fades), Dual Pan, cascading VCAs, sends, and Slot-1 inserts.
 - **Built-in CLI (`songlib`):** `info`, `tracks`, `mixer`, `graph`, `plugins`, `diff`, `verify`, `health`, `relink`, `patch`, `gen-missing`, `unpack`, and `new`.
@@ -22,10 +22,10 @@ Install `songlib` once into an isolated environment so the `songlib` command is 
 
 ```bash
 # Using uv (recommended)
-uv tool install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.1.zip"
+uv tool install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.3.0.zip"
 
 # Using pipx
-pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.1.zip"
+pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.3.0.zip"
 ```
 
 *(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
@@ -33,20 +33,20 @@ pipx install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.
 Or run without installing via `uvx`:
 
 ```bash
-uvx --from "https://github.com/tphzz/songlib/archive/refs/tags/v0.2.1.zip" songlib --help
+uvx --from "https://github.com/tphzz/songlib/archive/refs/tags/v0.3.0.zip" songlib --help
 ```
 
 ### Python Library
 
 ```bash
-pip install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.1.zip"
+pip install "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.3.0.zip"
 ```
 
 Or pin it in `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.2.1.zip",
+    "songlib @ https://github.com/tphzz/songlib/archive/refs/tags/v0.3.0.zip",
 ]
 ```
 

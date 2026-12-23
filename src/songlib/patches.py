@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ._core.models import SongChannelPatch, SongPatchResult
+from ._core.models import SongChannelPatch, SongPatchResult, SongPruneResult
 from ._patching.document import SongBuffer
 from ._patching.envelopes import set_automation_points, set_volume_automation_db
 from ._patching.inserts import inject_insert_slot1, inject_mixtool_trim
@@ -36,7 +36,13 @@ from ._patching.presets import (
     set_vstpreset_state,
 )
 from ._patching.track_creation import add_audio_track, add_folder, rename_track
-from ._patching.tracks import prune_empty_folders, prune_unused_vcas, set_folder_expanded
+from ._patching.tracks import (
+    prune_empty_folders,
+    prune_empty_folders_and_orphans,
+    prune_orphan_buses,
+    prune_unused_vcas,
+    set_folder_expanded,
+)
 from ._writing.skeleton import build_song_bytes_from_spec, create_blank_song_bytes
 from ._writing.specs import (
     SongChannelSpec,
@@ -62,6 +68,7 @@ __all__ = [
     "SongMarkerSpec",
     "SongPatchBuilder",
     "SongPatchResult",
+    "SongPruneResult",
     "SongSendSpec",
     "SongSessionBuilder",
     "SongSessionEditor",
@@ -80,6 +87,8 @@ __all__ = [
     "patch_json_preset_param",
     "patch_xml_preset_attr",
     "prune_empty_folders",
+    "prune_empty_folders_and_orphans",
+    "prune_orphan_buses",
     "prune_unused_vcas",
     "quantize_midi_notes",
     "register_audio_media",

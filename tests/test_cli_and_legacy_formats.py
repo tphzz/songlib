@@ -436,3 +436,67 @@ def test_cli_unpack_blocks_source_overwrite_reserved_names_and_collisions(
     reg_file.write_text("hi", encoding="utf-8")
     assert cli_main(["unpack", str(con_song), "-o", str(reg_file)]) == 2
     capsys.readouterr()
+
+
+def test_legacy_studio_one_v4_to_v7_orphan_bus_pruning_and_cli_recipe(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from songlib.patches import SongBuffer, prune_orphan_buses
+
+    metainfo_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?><MetaInformation>'
+        '<Attribute id="Document:Title" value="Legacy Prune"/>'
+        '<Attribute id="Media:SampleRate" value="48000"/>'
+        "</MetaInformation>"
+    )
+    song_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?><Song><Attributes x:id="Root"><List x:id="Tracks">'
+        '<FolderTrack name="LegBus" channelID="{22222222-2222-2222-2222-222222222222}">'
+        '<List x:id="Tracks"><MediaTrack name="OldKick" channelID="{11111111-1111-1111-1111-111111111111}"/></List>'
+        "</FolderTrack></List></Attributes></Song>"
+    )
+    mixer_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?><AudioMixer>'
+        '<AudioChannel name="OldKick" label="OldKick" uid="{11111111-1111-1111-1111-111111111111}">'
+        '<Connection x:id="vca" friendlyName="OrphanBus" objectID="{33333333-3333-3333-3333-333333333333}/Output"/>'
+        "</AudioChannel>"
+        '<BusChannel name="LegBus" label="LegBus" uid="{22222222-2222-2222-2222-222222222222}"/>'
+        '<BusChannel name="OrphanBus" label="OrphanBus" uid="{44444444-4444-4444-4444-444444444444}"/>'
+        '<VCAChannel name="LegacyVCA" label="LegacyVCA" uid="{33333333-3333-3333-3333-333333333333}"/>'
+        "</AudioMixer>"
+    )
+    raw_io = io.BytesIO()
+    with zipfile.ZipFile(raw_io, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("metainfo.xml", metainfo_xml)
+        zf.writestr("Song/song.xml", song_xml)
+        zf.writestr("Devices/audiomixer.xml", mixer_xml)
+    buf = SongBuffer.from_bytes(raw_io.getvalue())
+    dropped = prune_orphan_buses(buf)
+    assert dropped == ("OrphanBus",)
+    remaining = {c.label for c in SongSession.from_bytes(buf.to_bytes()).channels}
+    assert {"OldKick", "LegBus", "LegacyVCA"} <= remaining
+    assert "OrphanBus" not in remaining
+
+    # CLI recipe supports prune_orphan_downstream_buses=False and standalone prune_orphan_buses=True
+    src = tmp_path / "cli_prune.song"
+    (
+        SongSessionBuilder(title="CLI Prune")
+        .add_bus("cSNR", kind="AudioGroupChannel", output_name="Main")
+        .add_bus("UnusedBus", kind="AudioGroupChannel", output_name="Main")
+        .add_bus_folder("SNR", output_name="cSNR")
+        .add_audio_track("Kick", output_name="Main")
+        .save(src)
+    )
+    r1 = tmp_path / "r1.json"
+    r1.write_text(json.dumps({"suffix": "nocascade", "prune_empty_folders": {"prune_unused_folder_buses": True, "prune_orphan_downstream_buses": False}}), encoding="utf-8")
+    assert cli_main(["patch", str(src), str(r1)]) == 0
+    capsys.readouterr()
+    ch1 = {c.label for c in SongSession.open(tmp_path / "cli_prune_nocascade.song").channels}
+    assert "SNR" not in ch1 and {"cSNR", "UnusedBus"} <= ch1
+
+    r2 = tmp_path / "r2.json"
+    r2.write_text(json.dumps({"suffix": "sweep", "prune_orphan_buses": True}), encoding="utf-8")
+    assert cli_main(["patch", str(tmp_path / "cli_prune_nocascade.song"), str(r2)]) == 0
+    capsys.readouterr()
+    ch2 = {c.label for c in SongSession.open(tmp_path / "cli_prune_nocascade_sweep.song").channels}
+    assert ch2.isdisjoint({"cSNR", "UnusedBus"}) and "Kick" in ch2

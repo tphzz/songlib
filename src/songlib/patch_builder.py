@@ -45,7 +45,12 @@ from ._patching.presets import (
     set_vstpreset_state,
 )
 from ._patching.track_creation import add_audio_track, add_folder, rename_track
-from ._patching.tracks import prune_empty_folders, prune_unused_vcas, set_folder_expanded
+from ._patching.tracks import (
+    prune_empty_folders_and_orphans,
+    prune_orphan_buses,
+    prune_unused_vcas,
+    set_folder_expanded,
+)
 from ._writing.specs import SongChannelSpec, SongClipSpec, SongInsertSpec, SongTrackSpec
 
 
@@ -370,8 +375,39 @@ class SongPatchBuilder:
         self._ops.append(_Op("folder_expanded", {"folder_name": folder_name, "expanded": expanded}))
         return self
 
-    def prune_empty_folders(self, *, prune_unused_folder_buses: bool = True) -> SongPatchBuilder:
-        self._ops.append(_Op("prune_empty_folders", {"prune_unused_folder_buses": prune_unused_folder_buses}))
+    def prune_empty_folders(
+        self,
+        *,
+        prune_unused_folder_buses: bool = True,
+        prune_orphan_downstream_buses: bool = True,
+    ) -> SongPatchBuilder:
+        self._ops.append(
+            _Op(
+                "prune_empty_folders",
+                {
+                    "prune_unused_folder_buses": prune_unused_folder_buses,
+                    "prune_orphan_downstream_buses": prune_orphan_downstream_buses,
+                },
+            )
+        )
+        return self
+
+    def prune_orphan_buses(self) -> SongPatchBuilder:
+        self._ops.append(_Op("prune_orphan_buses", {}))
+        return self
+
+    def prune_orphans(
+        self,
+        *,
+        prune_unused_buses: bool = True,
+        prune_unused_vcas: bool = True,
+    ) -> SongPatchBuilder:
+        self._ops.append(
+            _Op(
+                "prune_orphans",
+                {"prune_unused_buses": prune_unused_buses, "prune_unused_vcas": prune_unused_vcas},
+            )
+        )
         return self
 
     def set_transport(
@@ -486,18 +522,47 @@ class SongPatchBuilder:
             counts["tracks_renamed"] = counts.get("tracks_renamed", 0) + rename_track(
                 buf, p["old_name"], p["new_name"], rename_channel=p["rename_channel"]
             )
-        elif op.kind == "prune_unused_vcas":
-            pruned_v = prune_unused_vcas(buf)
-            counts["vcas_pruned"] = counts.get("vcas_pruned", 0) + len(pruned_v)
         elif op.kind == "folder_expanded":
             counts["folders_toggled"] = counts.get("folders_toggled", 0) + set_folder_expanded(
                 buf, p["folder_name"], expanded=p["expanded"]
             )
-        elif op.kind == "prune_empty_folders":
-            pruned = prune_empty_folders(buf, prune_unused_folder_buses=p["prune_unused_folder_buses"])
-            counts["folders_pruned"] = counts.get("folders_pruned", 0) + len(pruned)
+        elif SongPatchBuilder._apply_prune_op(buf, op, counts):
+            return
         else:
             SongPatchBuilder._apply_media_or_midi_op(buf, op, counts)
+
+    @staticmethod
+    def _apply_prune_op(buf: SongBuffer, op: _Op, counts: dict[str, int]) -> bool:
+        p = op.payload
+        if op.kind == "prune_unused_vcas":
+            pruned_v = prune_unused_vcas(buf)
+            counts["vcas_pruned"] = counts.get("vcas_pruned", 0) + len(pruned_v)
+            return True
+        if op.kind == "prune_empty_folders":
+            res = prune_empty_folders_and_orphans(
+                buf,
+                prune_unused_buses=p["prune_unused_folder_buses"],
+                prune_orphan_downstream_buses=p.get("prune_orphan_downstream_buses", True),
+                prune_unused_vcas=False,
+            )
+            counts["folders_pruned"] = counts.get("folders_pruned", 0) + len(res.folders_removed)
+            counts["buses_pruned"] = counts.get("buses_pruned", 0) + len(res.buses_removed)
+            return True
+        if op.kind == "prune_orphan_buses":
+            pruned_b = prune_orphan_buses(buf)
+            counts["buses_pruned"] = counts.get("buses_pruned", 0) + len(pruned_b)
+            return True
+        if op.kind == "prune_orphans":
+            res = prune_empty_folders_and_orphans(
+                buf,
+                prune_unused_buses=p["prune_unused_buses"],
+                prune_unused_vcas=p["prune_unused_vcas"],
+            )
+            counts["folders_pruned"] = counts.get("folders_pruned", 0) + len(res.folders_removed)
+            counts["buses_pruned"] = counts.get("buses_pruned", 0) + len(res.buses_removed)
+            counts["vcas_pruned"] = counts.get("vcas_pruned", 0) + len(res.vcas_removed)
+            return True
+        return False
 
     @staticmethod
     def _apply_preset_op(buf: SongBuffer, op: _Op, counts: dict[str, int]) -> bool:

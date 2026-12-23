@@ -534,6 +534,15 @@ class SongChannelPatch:
 
 
 @dataclass(frozen=True, slots=True)
+class SongPruneResult:
+    """Names of empty folders, orphaned group buses, and unused VCAs removed during pruning."""
+
+    folders_removed: tuple[str, ...] = ()
+    buses_removed: tuple[str, ...] = ()
+    vcas_removed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class SongPatchResult:
     """Summary returned by validated patch operations."""
 

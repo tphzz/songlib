@@ -45,7 +45,7 @@ _KNOWN_RECIPE_KEYS: frozenset[str] = frozenset({
     "suffix", "description", "metainfo", "notes", "audio_format", "transport",
     "reset_arrange_view_top", "add_folders", "add_bus_folders", "add_tracks",
     "rename_tracks", "folders", "channels", "inserts", "presets", "relink",
-    "prune_empty_folders", "prune_unused_vcas", "midi", "automation",
+    "prune_empty_folders", "prune_orphan_buses", "prune_unused_vcas", "midi", "automation",
 })
 _ADD_FOLDER_KEYS = frozenset({"name", "parent_folder", "color", "expanded"})
 _ADD_BUS_FOLDER_KEYS = frozenset({"name", "volume_db", "pan", "output_name", "color", "expanded", "parent_folder"})
@@ -74,7 +74,7 @@ _AUTO_PT_KEYS = frozenset({"start", "value"})
 _AUDIO_FMT_KEYS = frozenset({"sample_rate", "bit_depth"})
 _TRANSPORT_KEYS = frozenset({"position_seconds", "loop_start_seconds", "loop_end_seconds", "loop_active"})
 _RESET_VIEW_KEYS = frozenset({"selected_track", "close_console", "reset_transport"})
-_PRUNE_FOLDER_KEYS = frozenset({"prune_unused_folder_buses"})
+_PRUNE_FOLDER_KEYS = frozenset({"prune_unused_folder_buses", "prune_orphan_downstream_buses"})
 
 
 def _slugify(text: str) -> str:
@@ -826,7 +826,11 @@ def _apply_meta_and_prune_ops(ed: SongSessionEditor, recipe: Mapping[str, Any]) 
             pm = _req_mapping(prune, "prune_empty_folders")
             _check_keys(pm, _PRUNE_FOLDER_KEYS, "prune_empty_folders")
             pb = _req_bool(pm["prune_unused_folder_buses"], "prune_empty_folders.prune_unused_folder_buses") if pm.get("prune_unused_folder_buses") is not None else True
-            ed.prune_empty_folders(prune_unused_folder_buses=pb)
+            pc = _req_bool(pm["prune_orphan_downstream_buses"], "prune_empty_folders.prune_orphan_downstream_buses") if pm.get("prune_orphan_downstream_buses") is not None else True
+            ed.prune_empty_folders(prune_unused_folder_buses=pb, prune_orphan_downstream_buses=pc)
+    if "prune_orphan_buses" in recipe and recipe["prune_orphan_buses"] is not None:
+        if _req_bool(recipe["prune_orphan_buses"], "prune_orphan_buses"):
+            ed.prune_orphan_buses()
     if "prune_unused_vcas" in recipe and recipe["prune_unused_vcas"] is not None:
         if _req_bool(recipe["prune_unused_vcas"], "prune_unused_vcas"):
             ed.prune_unused_vcas()

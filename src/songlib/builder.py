@@ -172,8 +172,10 @@ class SongSessionBuilder:
         kind: str = "AudioGroupChannel",
         volume_db: float = 0.0,
         output_name: str = "Main",
+        vca_parent: str | None = None,
         color: str | None = None,
         inserts: tuple[SongInsertSpec, ...] = (),
+        sends: tuple[SongSendSpec, ...] = (),
     ) -> SongSessionBuilder:
         group_name = "AudioEffect" if kind in ("AudioEffectChannel", "FXChannel") else "AudioGroup"
         resolved_kind = "AudioEffectChannel" if kind == "FXChannel" else kind
@@ -185,7 +187,9 @@ class SongSessionBuilder:
                 volume_db=volume_db,
                 color=color,
                 output_name=output_name,
+                vca_parent=vca_parent,
                 inserts=inserts,
+                sends=sends,
             )
         )
         return self

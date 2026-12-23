@@ -16,7 +16,14 @@ from songlib import (
     SongTrackSpec,
     SongValidationError,
 )
-from songlib.patches import add_audio_track, add_folder, rename_track
+from songlib.patches import (
+    add_audio_track,
+    add_folder,
+    prune_empty_folders,
+    prune_empty_folders_and_orphans,
+    prune_orphan_buses,
+    rename_track,
+)
 
 
 def _make_base_template_bytes() -> bytes:
@@ -189,3 +196,217 @@ def test_rename_track_syncs_channel_and_connections_and_validates_inputs() -> No
     no_mixer_buf.remove_entry("Devices/audiomixer.xml")
     with pytest.raises(SongNotFoundError, match="Devices/audiomixer.xml"):
         add_folder(no_mixer_buf, "Orphan", bus_channel=SongChannelSpec(name="Orphan", kind="AudioGroupChannel"))
+
+
+def _build_cascade_mix_template_bytes() -> bytes:
+    """Build a multi-tier mix template (folders -> c* buses -> stem -> parallel -> FX -> Main)."""
+    return (
+        SongSessionBuilder(title="Cascade Mix", sample_rate=48000, bit_depth=24, tempo_bpm=120.0)
+        .add_vca("KIK-VCA")
+        .add_vca("SNR-VCA")
+        .add_bus("ALLDRM", kind="AudioGroupChannel", output_name="Main")
+        .add_bus("ALLMUS", kind="AudioGroupChannel", output_name="Main")
+        .add_bus("RYT-PA", kind="AudioGroupChannel", output_name="Main")
+        .add_bus("RV-CLS", kind="AudioEffectChannel", output_name="Main")
+        .add_bus(
+            "cKIK",
+            kind="AudioGroupChannel",
+            output_name="ALLDRM",
+            vca_parent="KIK-VCA",
+            sends=(
+                SongSendSpec(destination_name="RYT-PA", level_db=0.0),
+                SongSendSpec(destination_name="RV-CLS", level_db=-99.0),
+            ),
+        )
+        .add_bus(
+            "cSNR",
+            kind="AudioGroupChannel",
+            output_name="ALLDRM",
+            vca_parent="SNR-VCA",
+            sends=(SongSendSpec(destination_name="RYT-PA", level_db=0.0),),
+        )
+        .add_bus("cEGT", kind="AudioGroupChannel", output_name="ALLMUS")
+        .add_bus("UnusedUtil", kind="AudioGroupChannel", output_name="Main")
+        .add_bus_folder("KIK", output_name="cKIK")
+        .add_bus_folder("SNR", output_name="cSNR")
+        .add_bus_folder("RIM", output_name="cSNR")
+        .add_bus_folder("EGT", output_name="cEGT")
+        .add_audio_track("Kick_01", format="Mono", parent_folder="KIK", output_name="KIK")
+        .to_bytes()
+    )
+
+
+def test_prune_empty_folders_cascades_orphaned_downstream_group_buses_and_preserves_fx_and_active() -> None:
+    raw = _build_cascade_mix_template_bytes()
+    buf = SongBuffer.from_bytes(raw)
+    initial = SongSession.from_bytes(raw)
+    csnr_uid = initial.find_channel("cSNR").uid
+    snr_uid = initial.find_channel("SNR").uid
+    kik_uid = initial.find_channel("KIK").uid
+    buf.write_text(
+        "notepad.xml",
+        (
+            f'<Notepad><NotepadItem id="{snr_uid.lower()}" text="snr"/>'
+            f'<NotepadItem id="{csnr_uid.lower()}" text="csnr"/>'
+            f'<NotepadItem id="{kik_uid}" text="kik"/></Notepad>'
+        ),
+    )
+    csnr_hex = csnr_uid.strip("{}").replace("-", "").upper()
+    buf.write_text(
+        "Devices/mixerconsole.xml",
+        (
+            f'<MixerConsole><Section path="{csnr_hex}"/>'
+            f'<UID uid="{csnr_uid.lower()}"/><UID uid="{kik_uid}"/></MixerConsole>'
+        ),
+    )
+
+    res = prune_empty_folders_and_orphans(buf, prune_unused_buses=True, prune_unused_vcas=True)
+    assert set(res.folders_removed) == {"SNR", "RIM", "EGT"}
+    assert set(res.buses_removed) == {"SNR", "RIM", "EGT", "cSNR", "cEGT", "ALLMUS"}
+    assert set(res.vcas_removed) == {"SNR-VCA"}
+
+    parsed = SongSession.from_bytes(buf.to_bytes())
+    remaining = {c.label for c in parsed.channels}
+    assert {"Kick_01", "KIK", "cKIK", "KIK-VCA", "ALLDRM", "RYT-PA", "RV-CLS", "UnusedUtil", "Main"} <= remaining
+    assert remaining.isdisjoint({"SNR", "RIM", "EGT", "cSNR", "cEGT", "ALLMUS", "SNR-VCA"})
+    np_after = buf.read_text("notepad.xml")
+    assert csnr_uid.lower() not in np_after and snr_uid.lower() not in np_after and kik_uid in np_after
+    mc_after = buf.read_text("Devices/mixerconsole.xml")
+    assert csnr_hex not in mc_after and csnr_uid.lower() not in mc_after and kik_uid in mc_after
+
+
+def test_prune_empty_folders_can_disable_downstream_cascade_and_reports_bus_summary() -> None:
+    raw = _build_cascade_mix_template_bytes()
+    direct_buf = SongBuffer.from_bytes(raw)
+    assert set(prune_empty_folders(direct_buf, prune_unused_folder_buses=True, prune_orphan_downstream_buses=False)) == {
+        "SNR", "RIM", "EGT",
+    }
+
+    sess = SongSession.from_bytes(raw)
+    with sess.edit() as ed:
+        ed.prune_empty_folders(prune_unused_folder_buses=True, prune_orphan_downstream_buses=False)
+        result = ed.to_result(verify=True)
+
+    assert result.summary["folders_pruned"] == 3
+    assert result.summary["buses_pruned"] == 3
+    remaining = {c.label for c in SongSession.from_bytes(result.output_bytes).channels}
+    assert remaining.isdisjoint({"SNR", "RIM", "EGT"})
+    assert {"cSNR", "cEGT", "ALLMUS"} <= remaining
+
+
+def test_prune_orphan_buses_standalone_and_editor_removes_unreferenced_group_buses() -> None:
+    raw = _build_cascade_mix_template_bytes()
+    sess = SongSession.from_bytes(raw)
+    with sess.edit() as ed:
+        ed.prune_empty_folders(prune_unused_folder_buses=False, prune_orphan_downstream_buses=False)
+        ed.prune_orphan_buses()
+        result = ed.to_result(verify=True)
+
+    assert result.summary["folders_pruned"] == 3
+    assert result.summary["buses_pruned"] == 7
+    remaining = {c.label for c in SongSession.from_bytes(result.output_bytes).channels}
+    assert {"Kick_01", "KIK", "cKIK", "ALLDRM", "RYT-PA", "RV-CLS", "Main"} <= remaining
+    assert remaining.isdisjoint({"SNR", "RIM", "EGT", "cSNR", "cEGT", "ALLMUS", "UnusedUtil"})
+
+
+def test_editor_prune_orphans_reports_folder_bus_and_vca_counts_and_surviving_folder_bus_protection() -> None:
+    raw = (
+        SongSessionBuilder(title="Surviving Folder Protection")
+        .add_bus_folder("EmptyRoute", output_name="Main")
+        .add_bus_folder("KeptFolder", output_name="Main")
+        .add_audio_track("DirectTrack", format="Mono", parent_folder="KeptFolder", output_name="Main")
+        .add_vca("OrphanVCA")
+        .to_bytes()
+    )
+    sess = SongSession.from_bytes(raw)
+    with sess.edit() as ed:
+        ed.prune_orphans(prune_unused_buses=True, prune_unused_vcas=True)
+        result = ed.to_result(verify=True)
+
+    assert result.summary["folders_pruned"] == 1
+    assert result.summary["buses_pruned"] == 1
+    assert result.summary["vcas_pruned"] == 1
+    parsed = SongSession.from_bytes(result.output_bytes)
+    remaining = {c.label for c in parsed.channels}
+    assert "KeptFolder" in remaining
+    assert "EmptyRoute" not in remaining
+    assert "OrphanVCA" not in remaining
+
+
+def test_prune_orphan_buses_avoids_friendly_name_collision_and_handles_duplicate_folder_names() -> None:
+    # 1. Empty folder bus sending to FX "Verb" must NOT delete unrelated AudioGroupChannel "Verb"
+    raw_fx = (
+        SongSessionBuilder(title="FriendlyName FX Guard")
+        .add_bus("Verb", kind="AudioGroupChannel", output_name="Main")
+        .add_bus("Verb", kind="AudioEffectChannel", output_name="Main")
+        .add_bus_folder(
+            "EmptyVox",
+            output_name="Main",
+            sends=(SongSendSpec(destination_name="Verb", level_db=0.0),),
+        )
+        .add_audio_track("Keep", format="Mono", output_name="Main")
+        .to_bytes()
+    )
+    sess_fx = SongSession.from_bytes(raw_fx)
+    fx_verb = next(c for c in sess_fx.channels if c.label == "Verb" and c.kind == "AudioEffectChannel")
+    empty_vox = sess_fx.find_channel("EmptyVox")
+    assert empty_vox.sends[0].destination_id.startswith(fx_verb.uid)
+
+    buf_fx = SongBuffer.from_bytes(raw_fx)
+    res_fx = prune_empty_folders_and_orphans(buf_fx, prune_unused_buses=True, prune_unused_vcas=False)
+    assert res_fx.buses_removed == ("EmptyVox",)
+    verb_channels = [c for c in SongSession.from_bytes(buf_fx.to_bytes()).channels if c.label == "Verb"]
+    assert {c.kind for c in verb_channels} == {"AudioEffectChannel", "AudioGroupChannel"}
+
+    # 2. Duplicate-named bus folders: empty twin's bus is pruned while active twin survives
+    raw_dup = (
+        SongSessionBuilder(title="Duplicate Bus Names")
+        .add_bus_folder("Drums", output_name="Main")
+        .add_bus_folder("Drums", output_name="Main")
+        .add_audio_track("Kick", format="Mono", parent_folder="Drums", output_name="Drums")
+        .to_bytes()
+    )
+    buf_dup = SongBuffer.from_bytes(raw_dup)
+    res_dup = prune_empty_folders_and_orphans(buf_dup, prune_unused_buses=True, prune_unused_vcas=False)
+    assert res_dup.folders_removed == ("Drums",)
+    assert res_dup.buses_removed == ("Drums",)
+    remaining_groups = [
+        c for c in SongSession.from_bytes(buf_dup.to_bytes()).channels if c.kind == "AudioGroupChannel"
+    ]
+    assert len(remaining_groups) == 1 and remaining_groups[0].label == "Drums"
+
+
+def test_prune_orphan_buses_handles_mixed_case_uids_external_feeders_and_duplicate_uidless_buses() -> None:
+    # 1. Mixed-case UID in Song/song.xml protects surviving folder bus; lowercase candidate_bus_uids matches
+    raw = (
+        SongSessionBuilder(title="Case & External Feeder")
+        .add_bus("Downstream", kind="AudioGroupChannel", output_name="Main")
+        .add_bus_folder("KeptBus", output_name="Main")
+        .add_bus_folder("ExternallyFed", output_name="Downstream")
+        .add_audio_track("KeepTrack", format="Mono", parent_folder="KeptBus", output_name="ExternallyFed")
+        .to_bytes()
+    )
+    buf = SongBuffer.from_bytes(raw)
+    kept_uid = SongSession.from_bytes(raw).find_channel("KeptBus").uid
+    buf.write_text("Song/song.xml", buf.read_text("Song/song.xml").replace(kept_uid, kept_uid.lower()))
+
+    res = prune_empty_folders_and_orphans(buf, prune_unused_buses=True, prune_unused_vcas=False)
+    # ExternallyFed folder is empty and removed, but its bus is fed by KeepTrack -> bus & Downstream survive!
+    assert res.folders_removed == ("ExternallyFed",)
+    assert res.buses_removed == ()
+    assert prune_orphan_buses(buf, candidate_bus_uids={kept_uid.lower()}) == ()
+    assert {"KeptBus", "ExternallyFed", "Downstream"} <= {c.label for c in SongSession.from_bytes(buf.to_bytes()).channels}
+
+    # 2. Duplicate UID-less BusChannels are both pruned in one pass
+    buf2 = SongBuffer.from_bytes(SongSessionBuilder(title="UIDless").add_audio_track("A").to_bytes())
+    mx = buf2.read_text("Devices/audiomixer.xml")
+    buf2.write_text(
+        "Devices/audiomixer.xml",
+        mx.replace(
+            "</AudioMixer>",
+            '  <BusChannel name="Sub" label="Sub"/>\n  <BusChannel name="Sub" label="Sub"/>\n</AudioMixer>',
+        ),
+    )
+    dropped = prune_orphan_buses(buf2)
+    assert dropped == ("Sub", "Sub")
+    assert 'label="Sub"' not in buf2.read_text("Devices/audiomixer.xml")
